@@ -116,7 +116,12 @@ from alinemol.splitters.analyzer import (
 
 
 # One-call interface and shift measures
-from alinemol.splitters.shift import compute_fingerprints, nearest_train_distances, summarize_distances
+from alinemol.splitters.shift import (
+    compute_fingerprints,
+    nearest_train_distances,
+    spatial_statistics,
+    summarize_distances,
+)
 from alinemol.splitters.api import (
     SplitComparison,
     SplitResult,
@@ -136,6 +141,7 @@ __all__: List[str] = [
     "SplitComparison",
     # Shift measures
     "nearest_train_distances",
+    "spatial_statistics",
     "summarize_distances",
     "compute_fingerprints",
     # Registry metadata

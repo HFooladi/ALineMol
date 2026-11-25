@@ -111,6 +111,69 @@ def test_agrees_with_paper_function_on_synthetic_data(fps, split):
     np.testing.assert_allclose(np.sort(np.asarray(paper).reshape(5, -1), axis=0).T, ours, atol=1e-9)
 
 
+def test_spatial_statistics_hand_checkable():
+    from alinemol.splitters import spatial_statistics
+
+    # molecules 0,1 train; 2,3 test. Test molecules are 0.2 apart and 0.6 / 0.9 from train.
+    matrix = np.array(
+        [
+            [0.0, 0.5, 0.6, 0.9],
+            [0.5, 0.0, 0.7, 0.9],
+            [0.6, 0.7, 0.0, 0.2],
+            [0.9, 0.9, 0.2, 0.0],
+        ]
+    )
+    thresholds = np.array([0.1, 0.25, 0.65, 0.95])
+    # bootstrap from train only; with this seed both training molecules may or may not be drawn,
+    # so compare against a direct computation on the drawn set
+    out = spatial_statistics(
+        [0, 1], [2, 3], distance_matrix=matrix, thresholds=thresholds, include_test_in_bootstrap=False, random_state=0
+    )
+    np.testing.assert_allclose(out["G"], [0.0, 1.0, 1.0, 1.0])
+    assert out["F"][0] == 0.0 and out["F"][-1] == 1.0
+    assert out["sum_G_minus_sum_F"] == pytest.approx(out["G"].sum() - out["F"].sum())
+    assert out["sum_G_minus_sum_F"] > 0  # test set sits apart
+
+
+@pytest.mark.parametrize("include_test", [True, False])
+def test_spatial_statistics_matches_splito(include_test):
+    from scipy.spatial.distance import cdist
+
+    from alinemol.splitters import spatial_statistics
+
+    # `import splito.simpd` needs the optional pymoo package; the reference function itself
+    # only needs numpy, so load its file directly.
+    import importlib.util
+
+    spec = importlib.util.find_spec("splito")
+    source = Path(spec.origin).parent / "simpd" / "distance.py"
+    if not source.is_file():
+        pytest.skip("splito does not ship simpd/distance.py in this version")
+    module_spec = importlib.util.spec_from_file_location("_splito_simpd_distance", source)
+    reference = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(reference)
+    modified_spatial_stats_dmat = reference.modified_spatial_stats_dmat
+
+    rng = np.random.default_rng(3)
+    fps = rng.random((120, 256)) < 0.15
+    matrix = cdist(fps, fps, metric="jaccard")
+    order = rng.permutation(120)
+    train_idx, test_idx = order[:90], order[90:]
+
+    vals, g_vals, f_vals, s_vals = modified_spatial_stats_dmat(
+        matrix.copy(), test_idx, train_idx, include_test_in_bootstrap=include_test
+    )
+    ours = spatial_statistics(train_idx, test_idx, distance_matrix=matrix, include_test_in_bootstrap=include_test)
+    np.testing.assert_allclose(ours["thresholds"], vals)
+    np.testing.assert_allclose(ours["G"], g_vals)
+    np.testing.assert_allclose(ours["F"], f_vals)
+    # splito's third curve is F - G; SIMPD reports sum(G) - sum(F)
+    assert ours["sum_G_minus_sum_F"] == pytest.approx(-float(np.sum(s_vals)))
+
+    from_fps = spatial_statistics(train_idx, test_idx, fingerprints=fps, include_test_in_bootstrap=include_test)
+    assert from_fps["sum_G_minus_sum_F"] == pytest.approx(ours["sum_G_minus_sum_F"])
+
+
 @pytest.mark.slow
 def test_reproduces_published_distances_for_one_fold():
     """Recompute HIV / random / fold 0 exactly as the paper did and compare with the frozen CSV."""

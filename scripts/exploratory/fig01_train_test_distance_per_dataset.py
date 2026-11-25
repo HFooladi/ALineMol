@@ -89,13 +89,19 @@ def splitter_order(stats: pd.DataFrame, df: pd.DataFrame) -> List[str]:
 
 
 def footer(fig, extra: str = "") -> None:
-    digest = st.source_fingerprint(SOURCE)
-    source = f"Source: {SOURCE}" + (f"  (sha256 {digest[:12]}…, provenance/paper-v1)" if digest else "")
     note = (
         "Same data and definition as the paper's pooled figure: each test molecule contributes its 5 nearest "
         "training molecules (72 % training subset), all 10 folds. " + extra
     )
-    fig.text(0.008, 0.012, note + "\n" + source, fontsize=7.5, color=st.INK_SECONDARY, va="bottom", ha="left")
+    fig.text(
+        0.008,
+        0.012,
+        st.tex(note) + "\n" + st.tex(st.source_note(SOURCE)),
+        fontsize=9,
+        color=st.INK_SECONDARY,
+        va="bottom",
+        ha="left",
+    )
 
 
 def box_figure(
@@ -105,41 +111,38 @@ def box_figure(
     table = stats[stats["metric"] == metric].set_index(["dataset", "split"])
     shared_x = metric == "tanimoto"
 
-    fig, axes = plt.subplots(2, 4, figsize=(16.5, 9.6), sharey=True)
-    fig.subplots_adjust(left=0.118, right=0.992, top=0.80, bottom=0.105, wspace=0.11, hspace=0.29)
+    fig, axes = plt.subplots(2, 4, figsize=(17, 10.2), sharey=True)
+    fig.subplots_adjust(left=0.135, right=0.992, top=0.80, bottom=0.115, wspace=0.10, hspace=0.30)
     y_positions = np.arange(len(order))[::-1]  # first splitter at the top
 
     for ax, dataset in zip(axes.flat, st.DATASETS):
         x_max = 1.0 if shared_x else float(table.loc[dataset]["p95"].max()) * 1.2
         random_median = float(table.loc[(dataset, "random"), "median"])
-        ax.axvline(random_median, color=st.BASELINE, linewidth=1.0, linestyle=(0, (4, 3)), zorder=1)
+        ax.axvline(random_median, color=st.REFERENCE, linewidth=1.1, linestyle=(0, (4, 3)), zorder=1)
 
         for y, splitter in zip(y_positions, order):
             row = table.loc[(dataset, splitter)]
-            is_baseline = splitter == "random"
-            face = st.BASELINE_LIGHT if is_baseline else st.SERIES_LIGHT
-            edge = st.BASELINE if is_baseline else st.SERIES
-            dark = st.BASELINE_DARK if is_baseline else st.SERIES_DARK
+            color = st.SPLITTER_COLORS[splitter]
             box_y = y + 0.11
-            ax.plot([row["p05"], row["p95"]], [box_y, box_y], color=edge, linewidth=1.1, zorder=2)
+            ax.plot([row["p05"], row["p95"]], [box_y, box_y], color=st.EDGE, linewidth=1.1, zorder=2)
             ax.barh(
                 box_y,
                 row["p75"] - row["p25"],
                 left=row["p25"],
-                height=0.44,
-                color=face,
-                edgecolor=edge,
+                height=0.46,
+                color=color,
+                edgecolor=st.EDGE,
                 linewidth=1.0,
                 zorder=3,
             )
-            ax.plot([row["median"]] * 2, [box_y - 0.22, box_y + 0.22], color=dark, linewidth=2.0, zorder=4)
+            ax.plot([row["median"]] * 2, [box_y - 0.23, box_y + 0.23], color=st.INK, linewidth=1.8, zorder=4)
             folds = fold_medians.loc[(dataset, splitter)].to_numpy()
             ax.scatter(
                 folds,
                 np.full(folds.shape, y - 0.3),
-                s=13,
-                color=dark,
-                alpha=0.75,
+                s=14,
+                color=st.darken(color),
+                alpha=0.85,
                 edgecolors=st.SURFACE,
                 linewidths=0.4,
                 zorder=5,
@@ -152,75 +155,69 @@ def box_figure(
                 transform=ax.get_yaxis_transform(),
                 ha="right",
                 va="center",
-                fontsize=8.5,
+                fontsize=10.5,
                 color=st.INK,
                 bbox={"facecolor": st.SURFACE, "edgecolor": "none", "pad": 1.2, "alpha": 0.85},
                 zorder=6,
             )
 
-        ax.set_title(dataset, pad=16)
-        ax.text(
-            0.0,
-            1.018,
-            f"{sizes[dataset]:,} molecules",
-            transform=ax.transAxes,
-            fontsize=8.5,
-            color=st.INK_SECONDARY,
-            va="bottom",
-        )
-        ax.text(
-            1.0, 1.018, "median", transform=ax.transAxes, fontsize=8, color=st.INK_SECONDARY, va="bottom", ha="right"
-        )
+        st.panel_label(ax, dataset, f"{sizes[dataset]:,} molecules")
         ax.set_xlim(0, x_max)
         ax.set_ylim(-0.62, len(order) - 0.45)
         ax.set_yticks(y_positions)
-        ax.set_yticklabels([st.SPLITTER_NAMES[name] for name in order])
+        ax.set_yticklabels([st.bold(st.SPLITTER_NAMES[name]) for name in order])
         ax.tick_params(axis="y", length=0)
-        ax.grid(axis="x")
-        ax.spines["left"].set_visible(False)
-        for label_obj, splitter in zip(ax.get_yticklabels(), order):
-            label_obj.set_color(st.INK_SECONDARY if splitter == "random" else st.INK)
+        ax.grid(axis="y", visible=False)
     for ax in axes[-1]:
-        ax.set_xlabel("Tanimoto distance" if shared_x else "Tree Mover's Distance (scale differs per panel)")
+        ax.set_xlabel(st.bold("Tanimoto distance" if shared_x else "TMD (scale differs per panel)"))
 
     fig.suptitle(
-        ("Tanimoto" if shared_x else "Tree Mover's") + " distance between test and training molecules, per dataset",
+        st.bold(
+            ("Tanimoto" if shared_x else "Tree Mover's") + " distance between test and training molecules, per dataset"
+        ),
         x=0.008,
         y=0.985,
         ha="left",
-        fontsize=15,
-        fontweight="bold",
+        fontsize=19,
     )
     fig.text(
         0.008,
         0.94,
-        "Further right = test molecules are less like the training set (a harder, more out-of-distribution split). "
-        "Splitters are in the same order in every panel:\nrandom first, then by the median pooled over all datasets "
-        "(the paper's view). A box out of step with its neighbours is a dataset where that splitter behaves differently.",
-        fontsize=9.5,
+        st.tex(
+            "Further right = test molecules are less like the training set (a harder, more out-of-distribution "
+            "split). Splitters are in the same order in every panel:"
+        )
+        + "\n"
+        + st.tex(
+            "random first, then by the median pooled over all datasets (the paper's view). Colours are the paper's "
+            "(Set2, cycled). The number at the right of each row is the median."
+        ),
+        fontsize=11.5,
         color=st.INK_SECONDARY,
         va="top",
         ha="left",
-        linespacing=1.45,
+        linespacing=1.5,
     )
+    neutral = "#cfcfcf"
     handles = [
         Patch(
-            facecolor=st.SERIES_LIGHT, edgecolor=st.SERIES, label="Middle 50 % of values; line = 5th–95th percentile"
+            facecolor=neutral,
+            edgecolor=st.EDGE,
+            label=st.tex("Middle 50 % of values; line = 5th to 95th percentile"),
         ),
-        Line2D([], [], color=st.SERIES_DARK, linewidth=2, label="Median over all folds"),
-        Line2D([], [], marker="o", linestyle="", color=st.SERIES_DARK, markersize=4, label="Median of each fold (10)"),
-        Patch(facecolor=st.BASELINE_LIGHT, edgecolor=st.BASELINE, label="Random split (baseline)"),
-        Line2D([], [], color=st.BASELINE, linestyle=(0, (4, 3)), linewidth=1, label="Random-split median"),
+        Line2D([], [], color=st.INK, linewidth=1.8, label="Median over all folds"),
+        Line2D([], [], marker="o", linestyle="", color=st.EDGE, markersize=4.5, label="Median of each fold (10)"),
+        Line2D([], [], color=st.REFERENCE, linestyle=(0, (4, 3)), linewidth=1.1, label="Random-split median"),
     ]
     fig.legend(
         handles=handles,
         loc="upper left",
-        bbox_to_anchor=(0.002, 0.888),
-        ncol=5,
+        bbox_to_anchor=(0.004, 0.885),
+        ncol=4,
         frameon=False,
-        fontsize=8.5,
+        fontsize=11,
         handlelength=1.6,
-        columnspacing=1.6,
+        columnspacing=1.8,
     )
     footer(fig)
     return fig
@@ -230,15 +227,8 @@ def _annotate(ax, values: np.ndarray, norm, cmap, fmt: str) -> None:
     for (i, j), value in np.ndenumerate(values):
         r, g, b, _ = cmap(norm(value))
         luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        ax.text(
-            j,
-            i,
-            format(value, fmt),
-            ha="center",
-            va="center",
-            fontsize=9,
-            color=st.INK if luminance > 0.5 else "#ffffff",
-        )
+        text = format(value, fmt).replace("-", "$-$") if st.USE_LATEX else format(value, fmt)
+        ax.text(j, i, text, ha="center", va="center", fontsize=11, color=st.INK if luminance > 0.45 else "#ffffff")
 
 
 def summary_figure(stats: pd.DataFrame, order: List[str]) -> plt.Figure:
@@ -246,57 +236,62 @@ def summary_figure(stats: pd.DataFrame, order: List[str]) -> plt.Figure:
     median = table.pivot(index="split", columns="dataset", values="median").loc[order, st.DATASETS]
     delta = table.pivot(index="split", columns="dataset", values="median_minus_random").loc[order, st.DATASETS]
 
-    fig, axes = plt.subplots(1, 2, figsize=(15.5, 6.6), sharey=True)
-    fig.subplots_adjust(left=0.135, right=0.99, top=0.80, bottom=0.12, wspace=0.05)
+    fig, axes = plt.subplots(1, 2, figsize=(16, 7.2), sharey=True)
+    fig.subplots_adjust(left=0.15, right=0.99, top=0.79, bottom=0.21, wspace=0.05)
+    cmap = plt.get_cmap(st.HEATMAP_CMAP)
+    limit = float(np.abs(delta.to_numpy()).max())
     panels = [
-        (axes[0], median, st.sequential_cmap(st.SEQUENTIAL_BLUE), "Median Tanimoto distance", ".2f"),
         (
-            axes[1],
-            delta,
-            st.sequential_cmap(st.SEQUENTIAL_ORANGE),
-            "Increase over the random split, same dataset",
-            "+.2f",
+            axes[0],
+            median,
+            plt.Normalize(median.to_numpy().min(), median.to_numpy().max()),
+            "Median Tanimoto distance",
+            ".2f",
         ),
+        (axes[1], delta, plt.Normalize(-limit, limit), "Increase over the random split, same dataset", "+.2f"),
     ]
-    for ax, frame, cmap, title, fmt in panels:
+    for ax, frame, norm, title, fmt in panels:
         values = frame.to_numpy()
-        norm = plt.Normalize(vmin=min(0.0, values.min()) if fmt.startswith("+") else values.min(), vmax=values.max())
         ax.imshow(values, cmap=cmap, norm=norm, aspect="auto")
         ax.grid(False)
         _annotate(ax, values, norm, cmap, fmt)
-        ax.set_title(title, pad=10)
+        ax.set_title(st.bold(title), pad=10)
         ax.set_xticks(range(len(st.DATASETS)))
-        ax.set_xticklabels(st.DATASETS)
+        ax.set_xticklabels([st.bold(name) for name in st.DATASETS], rotation=45, ha="right")
         ax.set_yticks(range(len(order)))
-        ax.set_yticklabels([st.SPLITTER_NAMES[name] for name in order])
-        ax.tick_params(length=0, labelcolor=st.INK)
-        # 2px surface gaps between cells
+        ax.set_yticklabels([st.bold(st.SPLITTER_NAMES[name]) for name in order])
+        ax.tick_params(length=0)
         ax.set_xticks(np.arange(-0.5, len(st.DATASETS)), minor=True)
         ax.set_yticks(np.arange(-0.5, len(order)), minor=True)
-        ax.grid(which="minor", color=st.SURFACE, linewidth=2)
+        ax.grid(which="minor", color=st.SURFACE, linewidth=2, linestyle="-", alpha=1)
         ax.tick_params(which="minor", length=0)
         for spine in ax.spines.values():
             spine.set_visible(False)
 
     fig.suptitle(
-        "How far test molecules are from the training set: every splitter on every dataset",
+        st.bold("How far test molecules are from the training set: every splitter on every dataset"),
         x=0.008,
         y=0.975,
         ha="left",
-        fontsize=15,
-        fontweight="bold",
+        fontsize=19,
     )
     fig.text(
         0.008,
         0.915,
-        "Darker = larger distance. Left: the median itself. Right: how much each splitter adds over a random split "
-        "of the same dataset,\nwhich is the shift the splitter actually creates. Rows are ordered by the pooled median, "
-        "as in the paper.",
-        fontsize=9.5,
+        st.tex(
+            "Red = larger, blue = smaller (the paper's coolwarm scale). Left: the median itself. Right: how much each "
+            "splitter adds over a random split"
+        )
+        + "\n"
+        + st.tex(
+            "of the same dataset (white = no change), which is the shift the splitter actually creates. "
+            "Rows are ordered by the pooled median, as in the paper."
+        ),
+        fontsize=11.5,
         color=st.INK_SECONDARY,
         va="top",
         ha="left",
-        linespacing=1.45,
+        linespacing=1.5,
     )
     footer(fig)
     return fig

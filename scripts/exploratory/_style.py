@@ -1,17 +1,24 @@
 """Shared look for exploratory (non-paper) figures.
 
-Exploratory figures are for understanding, not for publication, so they use a plain
-sans-serif face without LaTeX and a small fixed set of colours. Every script in
-``scripts/exploratory/`` imports its names, order and colours from here so the figures
-read as one family.
+The look follows the paper figures (``alinemol/utils/plot_utils.py`` and
+``notebooks/paper/01_figures.ipynb``): LaTeX text in Computer Modern, bold titles and axis
+labels, seaborn ``whitegrid`` with a dashed grid, the Set2 palette, ``coolwarm`` heatmaps.
+Every script in ``scripts/exploratory/`` imports names, order and colours from here so the
+figures read as one family.
+
+Set2 has 8 colours and there are 11 splitters. The paper's box plots simply cycle the
+palette, so UMAP, Lo-Hi and DataSAIL repeat the colours of Random, Scaffold and Scaffold
+generic. The same assignment is used here; in line plots the three repeats are dashed.
 """
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import matplotlib as mpl
+import seaborn as sns
 
 REPO = Path(__file__).resolve().parents[2]
 OUTPUT_ROOT = REPO / "assets" / "exploratory"
@@ -31,65 +38,87 @@ SPLITTER_NAMES: Dict[str, str] = {
     "hi": "Lo-Hi",
     "datasail": "DataSAIL",
 }
+SPLITTERS: List[str] = list(SPLITTER_NAMES)
 
-# Ink and surface
+# Paper palette
+PALETTE: List[Tuple[float, float, float]] = list(sns.color_palette("Set2", 8))
+SPLITTER_COLORS = {name: PALETTE[i % len(PALETTE)] for i, name in enumerate(SPLITTERS)}
+SPLITTER_LINESTYLES = {name: "-" if i < len(PALETTE) else (0, (4, 2)) for i, name in enumerate(SPLITTERS)}
+DATASET_COLORS = {name: PALETTE[i] for i, name in enumerate(DATASETS)}
+HEATMAP_CMAP = "coolwarm"
+
+# Ink and surface (text stays in ink colours; colour is carried by the marks)
 INK = "#191919"
-INK_SECONDARY = "#666666"
-GRID = "#e7e7e7"
-AXIS = "#c2c2c2"
+INK_SECONDARY = "#555555"
+EDGE = "#4d4d4d"  # box and marker outlines, as seaborn draws them
+REFERENCE = "#4d4d4d"  # reference lines (random split)
 SURFACE = "#ffffff"
 
-# Marks: one hue for the thing being studied, gray for the baseline it is compared with.
-SERIES = "#257de0"
-SERIES_LIGHT = "#b6d5f8"
-SERIES_DARK = "#0f4a96"
-BASELINE = "#8a8a8a"
-BASELINE_LIGHT = "#dcdcdc"
-BASELINE_DARK = "#4d4d4d"
+USE_LATEX = shutil.which("latex") is not None
+_TEX_ESCAPES = {
+    "%": r"\%",
+    "&": r"\&",
+    "_": r"\_",
+    "#": r"\#",
+    "…": r"\ldots{}",
+    "–": "--",
+    "≤": r"$\leq$",
+    "×": r"$\times$",
+    "−": "$-$",
+    "Σ": r"$\Sigma$",
+}
 
-# One-hue ramps for magnitude (light -> dark)
-SEQUENTIAL_BLUE = ["#f4f9ff", "#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
-SEQUENTIAL_ORANGE = ["#fff7f2", "#fde0cf", "#fbc4a3", "#f8a274", "#f47230", "#cf5a1f", "#a44412", "#74300c"]
+
+def tex(text: str) -> str:
+    """Make plain text safe for the active text renderer (escapes LaTeX specials)."""
+    if not USE_LATEX:
+        return text
+    return "".join(_TEX_ESCAPES.get(ch, ch) for ch in text)
+
+
+def bold(text: str) -> str:
+    """Bold text as in the paper figures (``\\textbf``); plain text is escaped first."""
+    return r"\textbf{" + tex(text) + "}" if USE_LATEX else text
+
+
+def darken(color, amount: float = 0.35) -> Tuple[float, float, float]:
+    r, g, b = mpl.colors.to_rgb(color)
+    return (r * (1 - amount), g * (1 - amount), b * (1 - amount))
 
 
 def apply_style() -> None:
-    """Set matplotlib defaults for exploratory figures (call once per script)."""
+    """Set the paper look (call once per script)."""
     mpl.rcdefaults()
-    mpl.rcParams.update(
-        {
-            "text.usetex": False,
-            "font.family": "sans-serif",
-            "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
-            "font.size": 9,
-            "text.color": INK,
-            "axes.labelcolor": INK_SECONDARY,
-            "axes.edgecolor": AXIS,
-            "axes.linewidth": 0.8,
-            "axes.titlesize": 10.5,
-            "axes.titleweight": "bold",
-            "axes.titlelocation": "left",
-            "axes.spines.top": False,
-            "axes.spines.right": False,
-            "axes.axisbelow": True,
-            "axes.facecolor": SURFACE,
-            "figure.facecolor": SURFACE,
-            "xtick.color": INK_SECONDARY,
-            "ytick.color": INK_SECONDARY,
-            "xtick.labelsize": 8.5,
-            "ytick.labelsize": 9,
-            "grid.color": GRID,
-            "grid.linewidth": 0.7,
-            "savefig.dpi": 300,
-            "savefig.facecolor": SURFACE,
-            "pdf.fonttype": 42,
-        }
-    )
-
-
-def sequential_cmap(colors: List[str], name: str = "sequential"):
-    from matplotlib.colors import LinearSegmentedColormap
-
-    return LinearSegmentedColormap.from_list(name, colors)
+    rc = {
+        "text.usetex": USE_LATEX,
+        "text.latex.preamble": r"\usepackage{amsmath}",
+        "font.family": "serif",
+        "font.serif": ["Computer Modern Roman", "CMU Serif", "cmr10", "DejaVu Serif"],
+        "mathtext.fontset": "cm",
+        "axes.formatter.use_mathtext": True,
+        "font.size": 12,
+        "text.color": INK,
+        "axes.labelcolor": INK,
+        "axes.linewidth": 1.0,
+        "axes.labelsize": 13,
+        "axes.titlesize": 14,
+        "legend.fontsize": 11,
+        "legend.frameon": True,
+        "xtick.major.width": 1.0,
+        "ytick.major.width": 1.0,
+        "xtick.labelsize": 11,
+        "ytick.labelsize": 11,
+        "grid.linestyle": "--",
+        "grid.alpha": 0.6,
+        "savefig.dpi": 300,
+        "savefig.facecolor": SURFACE,
+        "pdf.fonttype": 42,
+    }
+    sns.set_style("whitegrid", rc=rc)
+    mpl.rcParams.update(rc)
+    sns.set_palette("Set2")
+    if not USE_LATEX:
+        print("note: no `latex` found; using matplotlib's Computer Modern instead of LaTeX text")
 
 
 def source_fingerprint(relative_path: str, label: str = "paper-v1") -> Optional[str]:
@@ -100,6 +129,19 @@ def source_fingerprint(relative_path: str, label: str = "paper-v1") -> Optional[
             if path == relative_path:
                 return digest
     return None
+
+
+def source_note(relative_path: str) -> str:
+    """One line naming a frozen source file and its recorded hash."""
+    digest = source_fingerprint(relative_path)
+    return f"Source: {relative_path}" + (f" (sha256 {digest[:12]}…, provenance/paper-v1)" if digest else "")
+
+
+def panel_label(ax, text: str, sub: str = "") -> None:
+    """Bold panel title on the left with an optional lighter note on the right."""
+    ax.set_title(bold(text), loc="left", pad=8)
+    if sub:
+        ax.set_title(tex(sub), loc="right", fontsize=10.5, color=INK_SECONDARY, pad=8)
 
 
 def save(fig, folder: str, name: str) -> List[Path]:

@@ -117,6 +117,23 @@ summarize_distances(d)
 A precomputed square distance matrix (any metric, rows in the same order as the molecules)
 can be passed as `distance_matrix=` to all of the above; it is memory-mapped.
 
+### Is the test set a separate region? (SIMPD spatial statistics)
+
+```python
+from alinemol.splitters import spatial_statistics
+
+s = spatial_statistics(train_idx, test_idx, smiles=smiles)   # or distance_matrix="J.npy"
+s["sum_G_minus_sum_F"]     # the SIMPD number; s["G"], s["F"] are the curves over s["thresholds"]
+```
+
+`G(t)` is the fraction of test molecules with another *test* molecule within distance `t`; `F(t)` the
+fraction with a molecule of a bootstrap sample of train + test within `t` (Landrum et al., SIMPD, 2023;
+same numbers as `splito.simpd.distance.modified_spatial_stats_dmat`). **Positive `sum(G) - sum(F)`:
+test molecules are closer to each other than to the rest, so the test set sits apart (time-split-like).
+Near zero or negative: test and train are interleaved (random-split-like).** The value depends on test-set
+size and dataset, so compare against `random` on the same data. `include_test_in_bootstrap=False`
+compares against training molecules only.
+
 ## Things that will surprise you
 
 - **Requested test size is not guaranteed.** Group-based splitters assign whole scaffolds or

@@ -11,6 +11,9 @@ One definition, used everywhere in the package: for every test molecule, the Tan
 Larger distances mean the test set is less like the training set, i.e. a harder,
 more out-of-distribution split.
 
+:func:`spatial_statistics` adds the SIMPD view of the same question: whether test molecules
+are closer to each other than to the training set.
+
 Example:
     >>> from alinemol.splitters import get_splitter, nearest_train_distances, summarize_distances
     >>> train_idx, test_idx = next(get_splitter("scaffold", random_state=0).split(smiles))
@@ -22,7 +25,7 @@ Example:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, Optional, Sequence, Union
+from typing import Any, Dict, Optional, Sequence, Union
 
 import numpy as np
 
@@ -114,32 +117,134 @@ def nearest_train_distances(
         raise ValueError("train_idx and test_idx must both be non-empty.")
     k = min(k, len(train_idx))
     out = np.empty((len(test_idx), k), dtype=np.float64)
+    matrix, fps = _resolve_source(smiles, fingerprints, distance_matrix)
+    for start, block, _ in _distance_blocks(test_idx, train_idx, matrix, fps, chunk_size):
+        out[start : start + len(block)] = _k_smallest(block, k)
+    return out
 
+
+def _resolve_source(smiles, fingerprints, distance_matrix):
+    """Return ``(matrix, fingerprints)``; exactly one of the two is not None."""
     if distance_matrix is not None:
-        matrix = _load_distance_matrix(distance_matrix, None if smiles is None else len(smiles))
-        order = np.argsort(train_idx)  # sorted column access is much faster on a memory map
-        sorted_train = train_idx[order]
-        for start in range(0, len(test_idx), chunk_size):
-            rows = test_idx[start : start + chunk_size]
-            block = np.asarray(matrix[rows][:, sorted_train], dtype=np.float64)
-            out[start : start + chunk_size] = _k_smallest(block, k)
-        return out
-
+        return _load_distance_matrix(distance_matrix, None if smiles is None else len(smiles)), None
     if fingerprints is None:
         if smiles is None:
             raise ValueError("Provide one of: smiles, fingerprints, distance_matrix.")
         fingerprints = compute_fingerprints(smiles, **DEFAULT_FINGERPRINT)
-    fps = np.asarray(fingerprints)
-    train = fps[train_idx].astype(np.float32)
-    train_bits = train.sum(axis=1)
-    for start in range(0, len(test_idx), chunk_size):
-        test = fps[test_idx[start : start + chunk_size]].astype(np.float32)
-        intersection = test @ train.T
-        union = test.sum(axis=1)[:, None] + train_bits[None, :] - intersection
+    return None, np.asarray(fingerprints)
+
+
+def _distance_blocks(query_idx: np.ndarray, ref_idx: np.ndarray, matrix, fps, chunk_size: int):
+    """Yield ``(start, block, columns)``: distances from a chunk of queries to all references.
+
+    ``block[i, j]`` is the distance from ``query_idx[start + i]`` to molecule ``columns[j]``.
+    """
+    if matrix is not None:
+        columns = np.sort(ref_idx)  # sorted column access is much faster on a memory map
+        for start in range(0, len(query_idx), chunk_size):
+            rows = query_idx[start : start + chunk_size]
+            yield start, np.asarray(matrix[rows][:, columns], dtype=np.float64), columns
+        return
+    ref = fps[ref_idx].astype(np.float32)
+    ref_bits = ref.sum(axis=1)
+    for start in range(0, len(query_idx), chunk_size):
+        query = fps[query_idx[start : start + chunk_size]].astype(np.float32)
+        # bit counts are exact in float32; divide in float64 as (union - intersection) / union,
+        # the same arithmetic as scipy's Jaccard distance, so thresholds fall identically
+        intersection = (query @ ref.T).astype(np.float64)
+        union = query.sum(axis=1)[:, None] + ref_bits[None, :] - intersection
         with np.errstate(divide="ignore", invalid="ignore"):
-            similarity = np.where(union > 0, intersection / union, 0.0)
-        out[start : start + chunk_size] = _k_smallest(1.0 - similarity, k)
+            distance = np.where(union > 0, (union - intersection) / union, 1.0)
+        yield start, distance, ref_idx
+
+
+def _nearest_distance(query_idx, ref_idx, matrix, fps, chunk_size: int, exclude_self: bool = False) -> np.ndarray:
+    """Distance from every query molecule to its nearest reference molecule.
+
+    With ``exclude_self`` a molecule is not matched with itself (same index), but it is still
+    matched with a duplicate of itself stored under another index.
+    """
+    out = np.full(len(query_idx), np.inf, dtype=np.float64)
+    for start, block, columns in _distance_blocks(query_idx, ref_idx, matrix, fps, chunk_size):
+        if exclude_self:
+            rows = query_idx[start : start + len(block)]
+            hit_row, hit_col = np.nonzero(rows[:, None] == columns[None, :])
+            block[hit_row, hit_col] = np.inf
+        if block.shape[1]:
+            out[start : start + len(block)] = block.min(axis=1)
     return out
+
+
+def spatial_statistics(
+    train_idx: IndexArray,
+    test_idx: IndexArray,
+    *,
+    smiles: Optional[Sequence[str]] = None,
+    fingerprints: Optional[np.ndarray] = None,
+    distance_matrix: Optional[ArrayOrPath] = None,
+    thresholds: Optional[np.ndarray] = None,
+    include_test_in_bootstrap: bool = True,
+    random_state: Optional[int] = 19,
+    chunk_size: int = 512,
+) -> Dict[str, Any]:
+    """Spatial statistics of a split as used by SIMPD (Landrum et al., J. Cheminform. 2023).
+
+    Two cumulative curves over distance thresholds ``t``:
+
+    - ``G(t)``: fraction of test molecules whose nearest *other test* molecule is within ``t``.
+    - ``F(t)``: fraction of test molecules whose nearest molecule in a bootstrap sample
+      (drawn with replacement from train + test, or from train only) is within ``t``.
+
+    SIMPD summarises them as ``sum(G) - sum(F)``. A positive value means test molecules are
+    closer to each other than to the rest, i.e. the test set sits apart from the training set
+    (what a time split looks like); a value near zero or below means test and training
+    molecules are interleaved (what a random split looks like).
+
+    Defaults reproduce ``splito.simpd.distance.modified_spatial_stats_dmat`` exactly,
+    including its bootstrap. Note that with ``include_test_in_bootstrap=True`` a test molecule
+    can be drawn into the bootstrap sample and then matches itself at distance 0, which
+    raises ``F`` at small thresholds; pass ``False`` to compare against training molecules only.
+
+    Args:
+        train_idx, test_idx: Indices of the training and test molecules.
+        smiles, fingerprints, distance_matrix: Molecular information, as in
+            :func:`nearest_train_distances`.
+        thresholds: Distances at which the curves are evaluated. Default ``0, 0.01, ..., 1``.
+        include_test_in_bootstrap: Draw the bootstrap sample from train + test (SIMPD default).
+        random_state: Seed of the bootstrap. ``None`` for an unseeded draw.
+        chunk_size: Test molecules processed at once (bounds memory).
+
+    Returns:
+        Dict with ``thresholds``, ``G``, ``F`` (numpy arrays) and the floats ``sum_G``,
+        ``sum_F``, ``sum_G_minus_sum_F``.
+    """
+    import random
+
+    train_idx = np.asarray(train_idx, dtype=np.int64)
+    test_idx = np.asarray(test_idx, dtype=np.int64)
+    if len(train_idx) == 0 or len(test_idx) == 0:
+        raise ValueError("train_idx and test_idx must both be non-empty.")
+    vals = np.arange(0, 1.01, 0.01) if thresholds is None else np.asarray(thresholds, dtype=np.float64)
+    matrix, fps = _resolve_source(smiles, fingerprints, distance_matrix)
+
+    nearest_test = _nearest_distance(test_idx, test_idx, matrix, fps, chunk_size, exclude_self=True)
+
+    pool = np.concatenate([train_idx, test_idx]) if include_test_in_bootstrap else train_idx
+    rng = random.Random(random_state)
+    drawn = np.array([rng.randint(0, len(pool) - 1) for _ in range(len(pool))])
+    bootstrap = np.unique(pool[drawn])  # duplicates do not change a nearest distance
+    nearest_bootstrap = _nearest_distance(test_idx, bootstrap, matrix, fps, chunk_size)
+
+    g = (nearest_test[:, None] <= vals[None, :]).mean(axis=0)
+    f = (nearest_bootstrap[:, None] <= vals[None, :]).mean(axis=0)
+    return {
+        "thresholds": vals,
+        "G": g,
+        "F": f,
+        "sum_G": float(g.sum()),
+        "sum_F": float(f.sum()),
+        "sum_G_minus_sum_F": float(g.sum() - f.sum()),
+    }
 
 
 def summarize_distances(distances: np.ndarray) -> Dict[str, float]:
