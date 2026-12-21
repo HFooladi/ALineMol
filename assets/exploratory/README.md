@@ -9,10 +9,15 @@ Conventions
 - One numbered folder per figure, made by one script in `scripts/exploratory/` with the same number.
 - Every script reads the frozen published data and writes only into its own folder here.
 - Each folder holds PNG (300 dpi) and PDF versions plus a CSV of the plotted numbers.
-- Shared names, order and colours come from `scripts/exploratory/_style.py`.
-- The look follows the paper figures: LaTeX text in Computer Modern, the Set2 palette, `coolwarm`
-  heatmaps. Set2 has 8 colours for 11 splitters; as in the paper, UMAP, Lo-Hi and DataSAIL reuse the
-  colours of Random, Scaffold and Scaffold generic, and are dashed in line plots.
+- Shared names, order, colours and font sizes come from `scripts/exploratory/_style.py`.
+- The look follows the paper figures (`notebooks/paper/01_figures.ipynb`): LaTeX text in Computer
+  Modern, centred bold titles, bold axis and category labels at the paper's sizes, dashed grid,
+  framed legends, `(a)`/`(b)` panel letters, `coolwarm` heatmaps with a colour bar, the Set2 palette.
+- As in the paper, figures carry no explanatory text; how to read each one is written below.
+- Splitters are coloured with Set2. It has 8 colours for 11 splitters, so UMAP, Lo-Hi and DataSAIL
+  reuse the colours of Random, Scaffold and Scaffold generic, and are dashed in line plots. (The
+  paper's own per-splitter box plot has 11 different colours because seaborn replaced Set2 with
+  `husl` there; Set2 is used here by choice.)
 - Add an entry below for each new figure: what it shows, what was learned, how to regenerate.
 
 ---
@@ -30,8 +35,14 @@ splitter create the same shift on every dataset?
 **Data and definition.** Unchanged from the paper: `datasets/TDC/all_splitters_nearest_distances.csv`.
 For each out-of-distribution test molecule, the distance to each of its 5 nearest molecules
 in the training set (the 72 % training subset), over all 10 folds. Only the pooling across
-datasets is removed. Boxes show the middle 50 % of values with a 5th–95th percentile line;
-dots are the per-fold medians.
+datasets is removed.
+
+**How to read.** Boxes show the middle 50 % of values with a 5th–95th percentile line; dots are
+the per-fold medians; the number at the right of each row is the median; the dashed line is the
+random-split median of that dataset. Further right = test molecules are less like the training
+set. Splitters are in the same order in every panel: random first, then by the median pooled over
+all datasets. In `summary.png`, panel (a) is the median itself and panel (b) the increase over the
+random split of the same dataset.
 
 | File | Shows |
 |---|---|
@@ -87,7 +98,11 @@ python scripts/exploratory/fig02_train_test_distance_cdf.py
 like, and where exactly do the splitters differ: everywhere, or only in the near-neighbour tail?
 
 **Data and definition.** Identical to figure 01 (the paper's 5-nearest-training-molecule distances,
-all folds), drawn as empirical CDFs. A curve further to the right (lower) is a more distant split.
+all folds), drawn as empirical CDFs.
+
+**How to read.** Each curve is the fraction of test-to-train distances at or below the value on
+the x-axis. A curve further to the right (lower) is a more distant split. The dotted line marks
+the median. The random split is the thick curve.
 
 | File | Shows |
 |---|---|
@@ -152,6 +167,12 @@ same train/test sets as figures 01 and 02, all 880 splits. Two variants are show
   is negative**. Only comparisons with the random split are meaningful.
 - **Train-only variant**: the bootstrap is drawn from training molecules only. Zero is then
   meaningful: positive = test set sits apart, negative = test and train are interleaved.
+
+**How to read.** In the dot figures, each dot is one fold, the black tick and the number at the
+right are the median over folds, the dashed line is the random-split median and the solid line is
+zero. The curve figures show G(t) − F(t) averaged over folds; the area between a curve and zero is
+ΣG − ΣF. In `summary.png`, panel (a) is the SIMPD default and panel (b) the train-only variant,
+each with its own colour scale.
 
 | File | Shows |
 |---|---|

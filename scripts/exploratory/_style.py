@@ -6,9 +6,15 @@ labels, seaborn ``whitegrid`` with a dashed grid, the Set2 palette, ``coolwarm``
 Every script in ``scripts/exploratory/`` imports names, order and colours from here so the
 figures read as one family.
 
-Set2 has 8 colours and there are 11 splitters. The paper's box plots simply cycle the
-palette, so UMAP, Lo-Hi and DataSAIL repeat the colours of Random, Scaffold and Scaffold
-generic. The same assignment is used here; in line plots the three repeats are dashed.
+Text follows the paper's conventions too: centred bold figure and panel titles, bold axis
+labels and category tick labels, the paper's font sizes, framed legends, ``(a)``/``(b)`` panel
+letters, and no explanatory prose inside the figure (that goes in ``assets/exploratory/README.md``).
+
+Splitters are coloured with Set2, the paper's palette. Set2 has 8 colours and there are 11
+splitters, so the palette is cycled: UMAP, Lo-Hi and DataSAIL repeat the colours of Random,
+Scaffold and Scaffold generic, and are dashed in line plots. (The paper's own per-splitter box
+plot shows 11 different colours only because seaborn silently replaces a palette that is too
+short with ``husl``; Set2 is used here on purpose.)
 """
 
 from __future__ import annotations
@@ -46,6 +52,15 @@ SPLITTER_COLORS = {name: PALETTE[i % len(PALETTE)] for i, name in enumerate(SPLI
 SPLITTER_LINESTYLES = {name: "-" if i < len(PALETTE) else (0, (4, 2)) for i, name in enumerate(SPLITTERS)}
 DATASET_COLORS = {name: PALETTE[i] for i, name in enumerate(DATASETS)}
 HEATMAP_CMAP = "coolwarm"
+
+# Font sizes used in notebooks/paper/01_figures.ipynb
+SIZE_TITLE = 24  # figure title
+SIZE_PANEL = 18  # panel (dataset / splitter) title
+SIZE_LABEL = 18  # axis labels
+SIZE_TICK = 14  # tick labels
+SIZE_LEGEND = 14
+SIZE_ANNOT = 12  # numbers written into the plot
+SIZE_LETTER = 20  # (a), (b)
 
 # Ink and surface (text stays in ink colours; colour is carried by the marks)
 INK = "#191919"
@@ -96,18 +111,19 @@ def apply_style() -> None:
         "font.serif": ["Computer Modern Roman", "CMU Serif", "cmr10", "DejaVu Serif"],
         "mathtext.fontset": "cm",
         "axes.formatter.use_mathtext": True,
-        "font.size": 12,
+        "font.size": 16,
         "text.color": INK,
         "axes.labelcolor": INK,
         "axes.linewidth": 1.0,
-        "axes.labelsize": 13,
-        "axes.titlesize": 14,
-        "legend.fontsize": 11,
+        "axes.labelsize": SIZE_LABEL,
+        "axes.titlesize": SIZE_PANEL,
+        "legend.fontsize": SIZE_LEGEND,
+        "legend.title_fontsize": SIZE_LEGEND,
         "legend.frameon": True,
         "xtick.major.width": 1.0,
         "ytick.major.width": 1.0,
-        "xtick.labelsize": 11,
-        "ytick.labelsize": 11,
+        "xtick.labelsize": SIZE_TICK,
+        "ytick.labelsize": SIZE_TICK,
         "grid.linestyle": "--",
         "grid.alpha": 0.6,
         "savefig.dpi": 300,
@@ -115,8 +131,9 @@ def apply_style() -> None:
         "pdf.fonttype": 42,
     }
     sns.set_style("whitegrid", rc=rc)
-    mpl.rcParams.update(rc)
     sns.set_palette("Set2")
+    sns.set_context("paper", font_scale=1.5)
+    mpl.rcParams.update(rc)  # after set_context, so the paper's explicit sizes win
     if not USE_LATEX:
         print("note: no `latex` found; using matplotlib's Computer Modern instead of LaTeX text")
 
@@ -137,11 +154,50 @@ def source_note(relative_path: str) -> str:
     return f"Source: {relative_path}" + (f" (sha256 {digest[:12]}…, provenance/paper-v1)" if digest else "")
 
 
-def panel_label(ax, text: str, sub: str = "") -> None:
-    """Bold panel title on the left with an optional lighter note on the right."""
-    ax.set_title(bold(text), loc="left", pad=8)
-    if sub:
-        ax.set_title(tex(sub), loc="right", fontsize=10.5, color=INK_SECONDARY, pad=8)
+def title(fig, text: str, y: float = 0.985) -> None:
+    """Centred bold figure title, as in the paper figures."""
+    fig.suptitle(bold(text), x=0.5, y=y, ha="center", fontsize=SIZE_TITLE)
+
+
+def panel_label(ax, text: str) -> None:
+    """Centred bold panel title."""
+    ax.set_title(bold(text), fontsize=SIZE_PANEL, pad=10)
+
+
+def panel_letter(ax, letter: str, x: float = -0.12, y: float = 1.05) -> None:
+    """Bold ``(a)`` / ``(b)`` outside the top-left corner of a panel."""
+    ax.text(x, y, bold(f"({letter})"), transform=ax.transAxes, fontsize=SIZE_LETTER)
+
+
+def signed(value: float, fmt: str = ".1f") -> str:
+    """Format a number with a proper minus sign under LaTeX."""
+    text = format(value, fmt)
+    return text.replace("-", "$-$") if USE_LATEX else text
+
+
+def heatmap(ax, frame, fmt: str, row_names: List[str], **kwargs) -> None:
+    """Annotated ``coolwarm`` heatmap with a colour bar, drawn as the paper draws them."""
+    labels = [[signed(value, fmt) for value in row] for row in frame.to_numpy()]
+    sns.heatmap(frame, ax=ax, cmap=HEATMAP_CMAP, annot=labels, fmt="", annot_kws={"size": SIZE_ANNOT}, **kwargs)
+    ax.set_xlabel("")
+    ax.set_ylabel("")
+    ax.set_xticklabels([bold(str(name)) for name in frame.columns], rotation=45, ha="right", fontsize=SIZE_TICK)
+    ax.set_yticklabels([bold(name) for name in row_names], rotation=0, fontsize=SIZE_TICK)
+    ax.tick_params(length=0)
+
+
+def framed_legend(fig, handles, ncol: int, y: float, **kwargs):
+    """Framed legend centred below the panels."""
+    return fig.legend(
+        handles=handles,
+        loc="lower center",
+        bbox_to_anchor=(0.5, y),
+        ncol=ncol,
+        frameon=True,
+        edgecolor="gray",
+        fontsize=SIZE_LEGEND,
+        **kwargs,
+    )
 
 
 def save(fig, folder: str, name: str) -> List[Path]:

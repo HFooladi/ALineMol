@@ -111,74 +111,14 @@ def compute() -> Tuple[pd.DataFrame, pd.DataFrame]:
     return pd.DataFrame(rows), pd.concat(curve_rows, ignore_index=True)
 
 
-def footer(fig) -> None:
-    note = (
-        "SIMPD spatial statistics (Landrum et al. 2023) on Tanimoto distance (ECFP4, 2048 bits); out-of-distribution "
-        "test set against the 72 % training subset, as in figures 01 and 02."
-    )
-    source = "Source: datasets/TDC/<dataset>/Jaccard_distance.npy and split/<splitter>/ (frozen, provenance/paper-v1)"
-    fig.text(
-        0.008,
-        0.008,
-        st.tex(note) + "\n" + st.tex(source).replace("<", "$<$").replace(">", "$>$"),
-        fontsize=9,
-        color=st.INK_SECONDARY,
-        va="bottom",
-        ha="left",
-    )
-
-
-def header(fig, title: str, lines: Tuple[str, ...], y: float = 0.94) -> None:
-    fig.suptitle(st.bold(title), x=0.008, y=0.985, ha="left", fontsize=19)
-    fig.text(
-        0.008,
-        y,
-        "\n".join(st.tex(line) for line in lines),
-        fontsize=11.5,
-        color=st.INK_SECONDARY,
-        va="top",
-        ha="left",
-        linespacing=1.5,
-    )
-
-
-def reading(variant: str, kind: str) -> Tuple[str, ...]:
-    """Caption lines. kind: 'dot' (values on the x-axis) or 'curve' (values on the y-axis)."""
-    more, less = ("Right of", "left of") if kind == "dot" else ("Above", "below")
-    lead = (
-        "ΣG − ΣF per split, one dot per fold; the number at the right is the median over folds."
-        if kind == "dot"
-        else "G(t) − F(t), averaged over folds; the area between a curve and zero is ΣG − ΣF."
-    )
-    if variant == "simpd":
-        return (
-            lead + " SIMPD's own definition: the bootstrap sample is drawn from train + test,",
-            "so about 63 % of test molecules match themselves at distance 0 and every value is negative. Read each "
-            "splitter against the random split, not against zero:",
-            ("further right" if kind == "dot" else "higher")
-            + " = the test set sits further apart from the training set.",
-        )
-    return (
-        lead + " Variant with the bootstrap drawn from training molecules only, so zero is meaningful.",
-        f"{more} zero = test molecules are closer to each other than to the training set (the test set sits apart, "
-        "as in a time split).",
-        f"At or {less} zero = test and training molecules are interleaved, as in a random split.",
-    )
-
-
 TITLE_TAG = {"simpd": "SIMPD default", "train_only": "train-only variant"}
-
-
-def signed(value: float, fmt: str = ".1f") -> str:
-    text = format(value, fmt)
-    return text.replace("-", "$-$") if st.USE_LATEX else text
 
 
 def dot_figure(stats: pd.DataFrame, variant: str) -> plt.Figure:
     column = VALUE if variant == "simpd" else f"{VALUE}_train_only"
     order: List[str] = st.SPLITTERS
-    fig, axes = plt.subplots(2, 4, figsize=(17, 10.2), sharey=True, sharex=True)
-    fig.subplots_adjust(left=0.135, right=0.992, top=0.785, bottom=0.115, wspace=0.10, hspace=0.24)
+    fig, axes = plt.subplots(2, 4, figsize=(20, 11.5), sharey=True, sharex=True)
+    fig.subplots_adjust(left=0.17, right=0.992, top=0.895, bottom=0.125, wspace=0.10, hspace=0.24)
     y_positions = np.arange(len(order))[::-1]
     low, high = stats[column].min(), stats[column].max()
     pad = 0.06 * (high - low)
@@ -194,7 +134,7 @@ def dot_figure(stats: pd.DataFrame, variant: str) -> plt.Figure:
             ax.scatter(
                 values,
                 np.full(values.shape, y),
-                s=46,
+                s=60,
                 color=color,
                 edgecolors=st.EDGE,
                 linewidths=0.6,
@@ -206,11 +146,11 @@ def dot_figure(stats: pd.DataFrame, variant: str) -> plt.Figure:
             ax.text(
                 1.0,
                 y,
-                signed(median),
+                st.signed(median),
                 transform=ax.get_yaxis_transform(),
                 ha="right",
                 va="center",
-                fontsize=10.5,
+                fontsize=st.SIZE_ANNOT,
                 color=st.INK,
                 bbox={"facecolor": st.SURFACE, "edgecolor": "none", "pad": 1.2, "alpha": 0.85},
                 zorder=6,
@@ -221,17 +161,12 @@ def dot_figure(stats: pd.DataFrame, variant: str) -> plt.Figure:
         ax.set_yticks(y_positions)
         ax.set_yticklabels([st.bold(st.SPLITTER_NAMES[name]) for name in order])
         ax.tick_params(axis="y", length=0)
-        ax.grid(axis="y", visible=False)
+        ax.grid(axis="both", linestyle="--", alpha=0.6)
     label = r"$\boldsymbol{\Sigma G - \Sigma F}$" if st.USE_LATEX else r"$\Sigma G - \Sigma F$"
     for ax in axes[-1]:
         ax.set_xlabel(label)
 
-    header(
-        fig,
-        f"SIMPD spatial statistics, {TITLE_TAG[variant]}: is the test set a separate region of chemical space?",
-        reading(variant, "dot"),
-        y=0.945,
-    )
+    st.title(fig, f"SIMPD spatial statistics per split ({TITLE_TAG[variant]})")
     handles = [
         Line2D(
             [],
@@ -247,24 +182,14 @@ def dot_figure(stats: pd.DataFrame, variant: str) -> plt.Figure:
         Line2D([], [], color=st.REFERENCE, linestyle=(0, (4, 3)), linewidth=1.1, label="Random-split median"),
         Line2D([], [], color=st.INK, linewidth=1.0, label="Zero"),
     ]
-    fig.legend(
-        handles=handles,
-        loc="upper left",
-        bbox_to_anchor=(0.004, 0.868),
-        ncol=4,
-        frameon=False,
-        fontsize=11,
-        handlelength=1.6,
-        columnspacing=1.8,
-    )
-    footer(fig)
+    st.framed_legend(fig, handles, ncol=4, y=0.012, handlelength=1.6, columnspacing=1.8)
     return fig
 
 
 def curve_figure(curves: pd.DataFrame, variant: str) -> plt.Figure:
     f_column = "F" if variant == "simpd" else "F_train_only"
-    fig, axes = plt.subplots(2, 4, figsize=(17, 10.4), sharey=True, sharex=True)
-    fig.subplots_adjust(left=0.055, right=0.992, top=0.80, bottom=0.215, wspace=0.08, hspace=0.26)
+    fig, axes = plt.subplots(2, 4, figsize=(20, 11.5), sharey=True, sharex=True)
+    fig.subplots_adjust(left=0.07, right=0.992, top=0.895, bottom=0.185, wspace=0.08, hspace=0.24)
     for ax, dataset in zip(axes.flat, st.DATASETS):
         block = curves[curves["dataset"] == dataset]
         ax.axhline(0, color=st.INK, linewidth=1.0, zorder=1)
@@ -301,79 +226,27 @@ def curve_figure(curves: pd.DataFrame, variant: str) -> plt.Figure:
         )
         for name in st.SPLITTERS
     ]
-    fig.legend(
-        handles=handles,
-        loc="lower center",
-        bbox_to_anchor=(0.5, 0.058),
-        ncol=6,
-        frameon=False,
-        fontsize=12,
-        handlelength=2.6,
-        columnspacing=2.0,
-    )
-    header(
-        fig,
-        f"SIMPD spatial statistics, {TITLE_TAG[variant]}: the curve behind the number",
-        reading(variant, "curve")
-        + ("UMAP, Lo-Hi and DataSAIL reuse three colours of the paper's palette (Set2) and are dashed.",),
-        y=0.945,
-    )
-    footer(fig)
+    st.framed_legend(fig, handles, ncol=6, y=0.012, handlelength=2.6, columnspacing=2.0)
+    st.title(fig, f"SIMPD spatial statistics: the curve behind the number ({TITLE_TAG[variant]})")
     return fig
 
 
 def summary_figure(stats: pd.DataFrame) -> plt.Figure:
     order = st.SPLITTERS
-    fig, axes = plt.subplots(1, 2, figsize=(16, 7.4), sharey=True)
-    fig.subplots_adjust(left=0.15, right=0.99, top=0.79, bottom=0.21, wspace=0.05)
-    cmap = plt.get_cmap(st.HEATMAP_CMAP)
+    names = [st.SPLITTER_NAMES[name] for name in order]
+    fig, axes = plt.subplots(1, 2, figsize=(20, 8.6), sharey=True)
+    fig.subplots_adjust(left=0.17, right=0.985, top=0.84, bottom=0.14, wspace=0.10)
     panels = [
-        (axes[0], VALUE, "SIMPD default: bootstrap of train + test"),
-        (axes[1], f"{VALUE}_train_only", "Variant: bootstrap of train only"),
+        (axes[0], VALUE, "SIMPD default: bootstrap of train + test", "a", -0.42),
+        (axes[1], f"{VALUE}_train_only", "Variant: bootstrap of train only", "b", -0.06),
     ]
-    for ax, column, title in panels:
+    for ax, column, title, letter, x in panels:
         frame = stats.groupby(["split", "dataset"])[column].median().unstack().loc[order, st.DATASETS]
-        values = frame.to_numpy()
-        limit = float(np.abs(values).max())
-        norm = plt.Normalize(-limit, limit)
-        ax.imshow(values, cmap=cmap, norm=norm, aspect="auto")
-        ax.grid(False)
-        for (i, j), value in np.ndenumerate(values):
-            r, g, b, _ = cmap(norm(value))
-            luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            ax.text(
-                j,
-                i,
-                signed(value, "+.1f"),
-                ha="center",
-                va="center",
-                fontsize=11,
-                color=st.INK if luminance > 0.45 else "#ffffff",
-            )
-        ax.set_title(st.bold(title), pad=10)
-        ax.set_xticks(range(len(st.DATASETS)))
-        ax.set_xticklabels([st.bold(name) for name in st.DATASETS], rotation=45, ha="right")
-        ax.set_yticks(range(len(order)))
-        ax.set_yticklabels([st.bold(st.SPLITTER_NAMES[name]) for name in order])
-        ax.tick_params(length=0)
-        ax.set_xticks(np.arange(-0.5, len(st.DATASETS)), minor=True)
-        ax.set_yticks(np.arange(-0.5, len(order)), minor=True)
-        ax.grid(which="minor", color=st.SURFACE, linewidth=2, linestyle="-", alpha=1)
-        ax.tick_params(which="minor", length=0)
-        for spine in ax.spines.values():
-            spine.set_visible(False)
-    header(
-        fig,
-        "SIMPD spatial statistics: median over folds for every splitter and dataset",
-        (
-            "Median ΣG − ΣF over folds. Left: as SIMPD defines it; a test molecule can match itself in the bootstrap sample, "
-            "so all values are negative and only differences between cells matter.",
-            "Right: bootstrap drawn from training molecules only; red (positive) = the test set sits apart from the "
-            "training set, blue (negative) = interleaved. Each panel has its own colour scale.",
-        ),
-        y=0.915,
-    )
-    footer(fig)
+        limit = float(np.abs(frame.to_numpy()).max())
+        st.heatmap(ax, frame, "+.1f", names, vmin=-limit, vmax=limit)
+        ax.set_title(st.bold(title), fontsize=st.SIZE_PANEL + 2, pad=16)
+        st.panel_letter(ax, letter, x=x, y=1.04)
+    st.title(fig, "SIMPD spatial statistics: median over folds", y=0.975)
     return fig
 
 
